@@ -52,6 +52,9 @@
   <div class="row"><label class="stat">推理尺寸</label>
       <select id="imgsz" style="background:#0b0f14;color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:6px">
         <option value="960" selected>960（准，慢）</option><option value="640">640（快）</option></select>
+      <label class="stat">后端</label>
+      <select id="backend" style="background:#0b0f14;color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:6px">
+        <option value="wasm" selected>WASM（稳）</option><option value="webgpu">WebGPU（快，不兼容时自动回退）</option></select>
       <span class="stat" id="busy"></span></div>
   <div class="row"><span class="stat">实例图（点击直接跑）：</span></div>
   <div class="ex" id="examples"></div>
@@ -67,7 +70,7 @@
     <div class="stage" id="stage"><img id="rimg" alt="待检测图片"></div>
     <ul class="det" id="dets"></ul>
   </div>
-  <p class="sub">说明：烟火模型在浏览器本地运行（首次需下载 19.2 MB 模型与推理运行时（均与页面同源，之后缓存）；推理在后台线程运行、页面不会卡住；WebGPU 优先、WASM 回退，慢设备可选 640 尺寸）。MegaDetector（人/车）与 DeepForest（树冠）体积较大未进浏览器，下方为本机预跑结果；自有图片可发到聊天里代跑。</p>
+  <p class="sub">说明：烟火模型在浏览器本地运行（首次需下载 19.2 MB 模型与推理运行时（均与页面同源，之后缓存）；推理在后台线程运行、页面不会卡住；默认 WASM 后端最稳；WebGPU 更快但个别设备不兼容 FP16 Resize 算子，会自动回退 WASM 重跑；慢设备可选 640 尺寸）。MegaDetector（人/车）与 DeepForest（树冠）体积较大未进浏览器，下方为本机预跑结果；自有图片可发到聊天里代跑。</p>
 </div>
 
 <h2>模型</h2>
@@ -132,10 +135,15 @@ async function ensureSession(){
   ort.env.wasm.numThreads=Math.min(4,navigator.hardwareConcurrency||1);
   ort.env.wasm.proxy=true; // inference runs in a worker thread so the page never freezes
   const buf=await getModelBuffer();
-  $('loadtxt').textContent='正在初始化推理引擎（WebGPU 优先）…'; await tick();
-  try{ session=await withTimeout(ort.InferenceSession.create(buf,{executionProviders:['webgpu','wasm']}),25000,'WebGPU 初始化超时'); backend='WebGPU'; }
-  catch(e){ $('loadtxt').textContent='WebGPU 不可用，切换 WASM…'; await tick();
-    session=await withTimeout(ort.InferenceSession.create(buf,{executionProviders:['wasm']}),60000,'WASM 初始化超时'); backend='WASM'; }
+  const pref=$('backend').value;
+  $('loadtxt').textContent='正在初始化推理引擎（'+(pref==='webgpu'?'WebGPU':'WASM')+'）…'; await tick();
+  if(pref==='webgpu'){
+    try{ session=await withTimeout(ort.InferenceSession.create(buf,{executionProviders:['webgpu']}),25000,'WebGPU 初始化超时'); backend='WebGPU'; }
+    catch(e){ $('loadtxt').textContent='WebGPU 初始化失败，切换 WASM…'; await tick();
+      session=await withTimeout(ort.InferenceSession.create(buf,{executionProviders:['wasm']}),60000,'WASM 初始化超时'); backend='WASM（WebGPU 初始化失败回退）'; }
+  }else{
+    session=await withTimeout(ort.InferenceSession.create(buf,{executionProviders:['wasm']}),60000,'WASM 初始化超时'); backend='WASM';
+  }
   $('loadbox').style.display='none';
   return session;
 }
@@ -160,7 +168,16 @@ async function runInference(img){
   const sess=await ensureSession();
   const {tensor,s,px,py,W,H}=letterbox(img);
   const t0=performance.now();
-  const out=await sess.run({images:tensor});
+  let out;
+  try{ out=await sess.run({images:tensor}); }
+  catch(e){
+    if(backend.startsWith('WebGPU')){
+      $('busy').textContent='WebGPU 执行失败，自动切换 WASM 重跑…'; await tick();
+      session=null; $('backend').value='wasm';
+      const s2=await ensureSession(); backend='WASM（WebGPU 执行失败回退）';
+      out=await s2.run({images:tensor});
+    } else throw e;
+  }
   const ms=performance.now()-t0;
   const y=out.output0, N=y.dims[2], d=y.data;
   let pool=[];
@@ -205,6 +222,7 @@ $('file').onchange=e=>loadFile(e.target.files[0]);
 document.addEventListener('paste',e=>{ const f=[...(e.clipboardData||{}).files||[]][0]; if(f) loadFile(f); });
 $('th').oninput=render;
 $('retry').onclick=()=>{ session=null; if(curImg) processImage(curImg,curName); };
+$('backend').onchange=()=>{ session=null; };
 $('dl').onclick=()=>{
   if(!curImg)return; const th=+$('th').value;
   const cv=document.createElement('canvas'); cv.width=curImg.naturalWidth; cv.height=curImg.naturalHeight;
