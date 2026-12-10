@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>烟火与盗伐模型验证</title>
+<style>
+  :root{--bg:#0f1419;--card:#1a222c;--line:#2b3644;--tx:#e6edf3;--mut:#9fb0c0;--acc:#ff8c42;--grn:#3fb68b;--blu:#58a6ff}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--tx);font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;line-height:1.6}
+  .wrap{max-width:1080px;margin:0 auto;padding:20px 16px 60px}
+  h1{font-size:24px;margin:8px 0 4px} h2{font-size:19px;margin:34px 0 10px;border-left:4px solid var(--acc);padding-left:10px}
+  .sub{color:var(--mut);font-size:14px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:14px 0}
+  .drop{border:2px dashed var(--line);border-radius:12px;padding:28px 16px;text-align:center;color:var(--mut);cursor:pointer}
+  .drop.over{border-color:var(--acc);color:var(--tx)}
+  .btn{background:var(--acc);color:#14100c;border:0;border-radius:8px;padding:9px 16px;font-size:15px;cursor:pointer;font-weight:600}
+  .btn.ghost{background:transparent;color:var(--tx);border:1px solid var(--line)}
+  .btn:disabled{opacity:.5;cursor:default}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0}
+  .ex{display:flex;gap:10px;flex-wrap:wrap}
+  .ex figure{margin:0;width:150px;cursor:pointer}
+  .ex img{width:150px;height:100px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+  .ex figcaption{font-size:12px;color:var(--mut);text-align:center}
+  .stage{position:relative;display:inline-block;max-width:100%}
+  .stage img{max-width:100%;display:block;border-radius:8px}
+  .box{position:absolute;border:2px solid var(--acc);border-radius:3px;pointer-events:none}
+  .box span{position:absolute;top:-22px;left:-2px;background:var(--acc);color:#14100c;font-size:12px;padding:1px 6px;border-radius:4px;white-space:nowrap;font-weight:600}
+  .box.fire{border-color:#ff5252}.box.fire span{background:#ff5252;color:#fff}
+  .box.person{border-color:var(--blu)}.box.person span{background:var(--blu);color:#08131f}
+  .box.vehicle{border-color:#c792ea}.box.vehicle span{background:#c792ea;color:#160a24}
+  .box.animal{border-color:var(--grn)}.box.animal span{background:var(--grn);color:#06251a}
+  .box.Tree{border-color:#ffd54f}.box.Tree span{background:#ffd54f;color:#241c00}
+  input[type=range]{flex:1;min-width:140px}
+  .stat{font-size:14px;color:var(--mut)} .stat b{color:var(--tx)}
+  .err{background:#3a1d1d;border:1px solid #7a3535;border-radius:8px;padding:12px;margin:10px 0;display:none}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
+  .det{font-size:13px;color:var(--mut)} .det li{margin:2px 0}
+  progress{width:100%;height:10px}
+  a{color:var(--blu)} code{background:#0b0f14;padding:1px 5px;border-radius:4px;font-size:13px}
+  .tag{display:inline-block;border:1px solid var(--line);border-radius:20px;padding:2px 10px;font-size:12px;color:var(--mut);margin-right:6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>烟火与盗伐模型验证</h1>
+<p class="sub">森林烟火双类检测（Oralmanke/fire-detection，YOLO11s）浏览器端推理 + 三个开源模型本机实测结果。实测日期 2026-12-10，CPU 环境。</p>
+
+<h2>上传图片验证（浏览器端推理）</h2>
+<div class="card">
+  <div class="drop" id="drop">把图片拖到这里，或点击选择图片（也可以直接粘贴）<br><span style="font-size:13px">图片只在本机浏览器处理，不上传服务器</span></div>
+  <input type="file" id="file" accept="image/*" hidden>
+  <div class="row"><span class="stat">实例图（点击直接跑）：</span></div>
+  <div class="ex" id="examples"></div>
+  <div id="loadbox" style="display:none"><p class="stat" id="loadtxt">模型加载中…</p><progress id="prog" max="100" value="0"></progress></div>
+  <div class="err" id="errbox"><span id="errtxt"></span> <button class="btn ghost" id="retry">重试</button></div>
+  <div id="result" style="display:none">
+    <div class="row">
+      <label class="stat">置信度阈值 <b id="thv">0.25</b></label>
+      <input type="range" id="th" min="0.05" max="0.90" step="0.01" value="0.25">
+      <button class="btn" id="dl">下载标注图 PNG</button>
+    </div>
+    <p class="stat" id="meta"></p>
+    <div class="stage" id="stage"><img id="rimg" alt="待检测图片"></div>
+    <ul class="det" id="dets"></ul>
+  </div>
+  <p class="sub">说明：烟火模型在浏览器本地运行（首次需下载 19.2 MB 模型，之后缓存；WebGPU 优先、WASM 回退）。MegaDetector（人/车）与 DeepForest（树冠）体积较大未进浏览器，下方为本机预跑结果；自有图片可发到聊天里代跑。</p>
+</div>
+
+<h2>模型</h2>
+<div id="models"></div>
+
+<h2>本机实测结果（预跑）</h2>
+<p class="sub">共 8 条记录：原图叠框可拖动置信度滑杆实时过滤，可切换查看预标注图。测试图为 Wikimedia Commons 公开图片与 DeepForest 自带样例。</p>
+<div class="grid" id="records"></div>
+
+<h2>结论与局限</h2>
+<div class="card">
+  <ul>
+    <li><b>烟火（Oralmanke 双类）</b>：大烟柱检出稳（Washburn smoke 0.81、Tripod 大烟柱 0.57），松林日落负样本 0 误报。短板：营火弱烟最高 0.27，低于官方推荐阈值 0.36 会漏报；本组图 fire 类未检出（火焰被树冠遮挡）。建议部署阈值约 0.25 + 连续帧确认。</li>
+    <li><b>人/车（MegaDetector V6）</b>：徒步者 person 0.73、狗 animal 0.65、运木卡车 vehicle 0.62。CPU 约 4.3 秒/图，实时视频需抽帧或 GPU。</li>
+    <li><b>树冠（DeepForest）</b>：自带样例检出 55 棵树冠。样例仅 400×400，大幅面无人机正射影像的切片性能未验证。</li>
+    <li>测试集仅 7 张公开图，结果只代表本组样本，不代表总体精度；上线前需用本地场景样本校准阈值并做时序确认。</li>
+    <li>许可证：Oralmanke 仓库 MIT，但 YOLO11 权重为 AGPL-3.0（商用闭源需注意）；MegaDetector 本次用 MDV6-yolov9-c（MIT）；DeepForest MIT。</li>
+  </ul>
+</div>
+
+<h2>来源</h2>
+<div class="card sub">
+  模型：<a href="https://github.com/Oralmanke/fire-detection">Oralmanke/fire-detection</a> · <a href="https://github.com/microsoft/megadetector">MegaDetector</a> · <a href="https://github.com/weecology/DeepForest">DeepForest</a><br>
+  测试图来源见仓库内 <code>assets/results.json</code> 与 README。浏览器推理模型由 best.pt 导出为动态尺寸 FP16 ONNX（19.2 MB），预处理为 rect stride-32 letterbox。
+</div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.23.2/dist/ort.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const MODEL_URL='assets/fire_dynamic_fp16.onnx', MODEL_MB=19.2;
+const EXAMPLES=[
+ ['fire_washburn.jpg','Washburn 烟羽（预期 smoke≈0.82）'],
+ ['fire_smoke_plume.jpg','大烟柱（预期 smoke≈0.41）'],
+ ['fire_campfire.jpg','营火弱烟（预期 smoke≈0.26）'],
+ ['negative_sunset.jpg','日落负样本（预期 0 检出）']];
+EXAMPLES.forEach(([f,label])=>{
+  const fig=document.createElement('figure');
+  fig.innerHTML=`<img src="assets/originals/${f}" alt="${label}"><figcaption>${label}</figcaption>`;
+  fig.onclick=()=>loadImageURL('assets/originals/'+f);
+  $('examples').appendChild(fig);
+});
+let session=null, backend='', cand=[], curImg=null, curName='';
+async function getModelBuffer(){
+  try{ const c=await caches.open('fire-model-v1'); const hit=await c.match(MODEL_URL);
+    if(hit){ $('loadtxt').textContent='模型已缓存，正在初始化…'; return await hit.arrayBuffer(); } }catch(e){}
+  const res=await fetch(MODEL_URL); if(!res.ok) throw new Error('模型下载失败 HTTP '+res.status);
+  const total=+res.headers.get('content-length')||MODEL_MB*1e6;
+  const reader=res.body.getReader(); const chunks=[]; let got=0;
+  while(true){ const {done,value}=await reader.read(); if(done)break; chunks.push(value); got+=value.length;
+    $('prog').value=Math.min(100,got/total*100); $('loadtxt').textContent=`模型下载中 ${(got/1e6).toFixed(1)} / ${MODEL_MB} MB`; }
+  const buf=await new Blob(chunks).arrayBuffer();
+  try{ const c=await caches.open('fire-model-v1'); await c.put(MODEL_URL,new Response(buf.slice(0))); }catch(e){}
+  return buf;
+}
+async function ensureSession(){
+  if(session) return session;
+  $('loadbox').style.display='block'; $('errbox').style.display='none';
+  ort.env.wasm.wasmPaths='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.23.2/dist/';
+  ort.env.wasm.numThreads=Math.min(4,navigator.hardwareConcurrency||1);
+  const buf=await getModelBuffer();
+  try{ session=await ort.InferenceSession.create(buf,{executionProviders:['webgpu','wasm']}); backend='WebGPU'; }
+  catch(e){ session=await ort.InferenceSession.create(buf,{executionProviders:['wasm']}); backend='WASM'; }
+  $('loadbox').style.display='none';
+  return session;
+}
+function letterbox(img){
+  const W=img.naturalWidth,H=img.naturalHeight,S=960;
+  const s=Math.min(S/W,S/H), nw=Math.round(W*s), nh=Math.round(H*s);
+  const pw=Math.ceil(nw/32)*32, ph=Math.ceil(nh/32)*32;
+  const px=Math.floor((pw-nw)/2), py=Math.floor((ph-nh)/2);
+  const cv=document.createElement('canvas'); cv.width=pw; cv.height=ph;
+  const ctx=cv.getContext('2d'); ctx.fillStyle='rgb(114,114,114)'; ctx.fillRect(0,0,pw,ph);
+  ctx.drawImage(img,px,py,nw,nh);
+  const d=ctx.getImageData(0,0,pw,ph).data;
+  const x=new Float32Array(3*pw*ph), n=pw*ph;
+  for(let i=0;i<n;i++){ x[i]=d[i*4]/255; x[n+i]=d[i*4+1]/255; x[2*n+i]=d[i*4+2]/255; }
+  return {tensor:new ort.Tensor('float32',x,[1,3,ph,pw]), s, px, py, W, H};
+}
+function iou(a,b){ const x1=Math.max(a[0],b[0]),y1=Math.max(a[1],b[1]),x2=Math.min(a[2],b[2]),y2=Math.min(a[3],b[3]);
+  const inter=Math.max(0,x2-x1)*Math.max(0,y2-y1); const ua=(a[2]-a[0])*(a[3]-a[1])+(b[2]-b[0])*(b[3]-b[1])-inter; return inter/(ua+1e-9); }
+function nms(dets,th=0.45){ dets.sort((a,b)=>b.conf-a.conf); const keep=[];
+  for(const d of dets){ if(keep.every(k=>k.cls!==d.cls||iou(k.box,d.box)<th)) keep.push(d); } return keep; }
+async function runInference(img){
+  const sess=await ensureSession();
+  const {tensor,s,px,py,W,H}=letterbox(img);
+  const t0=performance.now();
+  const out=await sess.run({images:tensor});
+  const ms=performance.now()-t0;
+  const y=out.output0, N=y.dims[2], d=y.data;
+  let pool=[];
+  for(let i=0;i<N;i++){ const s0=d[4*N+i], s1=d[5*N+i]; const cls=s1>s0?1:0, conf=Math.max(s0,s1);
+    if(conf<0.05) continue;
+    const cx=d[i],cy=d[N+i],w=d[2*N+i],h=d[3*N+i];
+    pool.push({cls,conf,box:[cx-w/2,cy-h/2,cx+w/2,cy+h/2]}); }
+  pool=nms(pool);
+  cand=pool.map(p=>({label:p.cls?'fire':'smoke',conf:p.conf,
+    x1:Math.max(0,(p.box[0]-px)/s/W),y1:Math.max(0,(p.box[1]-py)/s/H),
+    x2:Math.min(1,(p.box[2]-px)/s/W),y2:Math.min(1,(p.box[3]-py)/s/H)}));
+  return ms;
+}
+function render(){
+  const th=+$('th').value; $('thv').textContent=th.toFixed(2);
+  const stage=$('stage'); stage.querySelectorAll('.box').forEach(e=>e.remove());
+  const shown=cand.filter(c=>c.conf>=th);
+  shown.forEach(c=>{ const b=document.createElement('div'); b.className='box '+c.label;
+    b.style.left=c.x1*100+'%'; b.style.top=c.y1*100+'%'; b.style.width=(c.x2-c.x1)*100+'%'; b.style.height=(c.y2-c.y1)*100+'%';
+    b.innerHTML=`<span>${c.label} ${c.conf.toFixed(2)}</span>`; stage.appendChild(b); });
+  $('dets').innerHTML=shown.length? shown.map(c=>`<li>${c.label} — 置信度 ${(c.conf*100).toFixed(1)}%</li>`).join('') : '<li>当前阈值下无检出</li>';
+}
+async function processImage(img,name){
+  curImg=img; curName=name;
+  $('errbox').style.display='none';
+  try{
+    const ms=await runInference(img);
+    $('rimg').src=img.src; $('result').style.display='block';
+    $('meta').innerHTML=`后端 <b>${backend}</b> · 推理 <b>${ms.toFixed(0)} ms</b> · 图片 ${img.naturalWidth}×${img.naturalHeight}`;
+    render();
+  }catch(e){ $('loadbox').style.display='none'; $('errtxt').textContent='推理失败：'+e.message; $('errbox').style.display='block'; }
+}
+function loadImageURL(url){ const img=new Image(); img.onload=()=>processImage(img,url.split('/').pop()); img.onerror=()=>{ $('errtxt').textContent='图片加载失败'; $('errbox').style.display='block'; }; img.src=url; }
+function loadFile(f){ if(!f||!f.type.startsWith('image/'))return; const url=URL.createObjectURL(f); const img=new Image(); img.onload=()=>processImage(img,f.name); img.src=url; }
+$('drop').onclick=()=>$('file').click();
+$('file').onchange=e=>loadFile(e.target.files[0]);
+['dragover','dragleave','drop'].forEach(ev=>$('drop').addEventListener(ev,e=>{ e.preventDefault(); $('drop').classList.toggle('over',ev==='dragover'); if(ev==='drop') loadFile(e.dataTransfer.files[0]); }));
+document.addEventListener('paste',e=>{ const f=[...(e.clipboardData||{}).files||[]][0]; if(f) loadFile(f); });
+$('th').oninput=render;
+$('retry').onclick=()=>{ session=null; if(curImg) processImage(curImg,curName); };
+$('dl').onclick=()=>{
+  if(!curImg)return; const th=+$('th').value;
+  const cv=document.createElement('canvas'); cv.width=curImg.naturalWidth; cv.height=curImg.naturalHeight;
+  const ctx=cv.getContext('2d'); ctx.drawImage(curImg,0,0);
+  ctx.lineWidth=Math.max(2,cv.width/400); ctx.font=`${Math.max(14,cv.width/50)}px sans-serif`;
+  cand.filter(c=>c.conf>=th).forEach(c=>{ const x=c.x1*cv.width,y=c.y1*cv.height,w=(c.x2-c.x1)*cv.width,h=(c.y2-c.y1)*cv.height;
+    ctx.strokeStyle=c.label==='fire'?'#ff5252':'#ff8c42'; ctx.strokeRect(x,y,w,h);
+    ctx.fillStyle=ctx.strokeStyle; const t=`${c.label} ${c.conf.toFixed(2)}`; ctx.fillText(t,x+4,Math.max(16,y-6)); });
+  const a=document.createElement('a'); a.download='annotated.png'; a.href=cv.toDataURL('image/png'); a.click();
+};
+// precomputed results
+fetch('assets/results.json').then(r=>r.json()).then(data=>{
+  $('models').innerHTML=data.models.map(m=>`<div class="card"><b>${m.name}</b> <span class="tag">${(m.classes||[]).join(' / ')}</span><span class="tag">${m.license}</span><div class="sub">权重 ${m.weights_file||''} · ${m.size_mb||''} MB</div></div>`).join('');
+  $('records').innerHTML=data.images.map((r,i)=>`
+   <div class="card">
+     <b>${r.id}</b> <span class="tag">${r.model}</span>
+     <div class="stage" id="st${i}"><img src="assets/${r.original}" alt="${r.id}"></div>
+     <div class="row"><label class="stat">阈值 <b id="tv${i}">0.25</b></label><input type="range" id="th${i}" min="0.05" max="0.90" step="0.01" value="0.25">
+     <button class="btn ghost" id="tg${i}">看预标注图</button></div>
+     <p class="stat">CPU 推理 ${r.seconds}s · ${r.width}×${r.height}</p>
+     <ul class="det" id="dt${i}"></ul>
+   </div>`).join('');
+  data.images.forEach((r,i)=>{
+    const stage=$('st'+i), img=stage.querySelector('img'); let ann=false;
+    function draw(){ const th=+$('th'+i).value; $('tv'+i).textContent=th.toFixed(2);
+      stage.querySelectorAll('.box').forEach(e=>e.remove());
+      const shown=(r.detections||[]).filter(d=>d.conf>=th);
+      if(!ann) shown.forEach(d=>{ const b=document.createElement('div'); b.className='box '+d.label;
+        b.style.left=d.x1*100+'%'; b.style.top=d.y1*100+'%'; b.style.width=(d.x2-d.x1)*100+'%'; b.style.height=(d.y2-d.y1)*100+'%';
+        b.innerHTML=`<span>${d.label} ${d.conf.toFixed(2)}</span>`; stage.appendChild(b); });
+      $('dt'+i).innerHTML=shown.length? shown.map(d=>`<li>${d.label} — ${(d.conf*100).toFixed(1)}%</li>`).join('') : '<li>当前阈值下无检出</li>'; }
+    $('th'+i).oninput=draw;
+    $('tg'+i).onclick=()=>{ ann=!ann; img.src='assets/'+(ann?r.annotated:r.original); $('tg'+i).textContent=ann?'看原图叠框':'看预标注图'; draw(); };
+    draw();
+  });
+}).catch(e=>{ $('records').innerHTML='<p class="sub">实测数据加载失败：'+e.message+'</p>'; });
+</script>
+</body>
+</html>
