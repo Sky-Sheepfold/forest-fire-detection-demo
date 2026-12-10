@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>烟火与盗伐模型验证</title>
+<title>林草模型验证（烟火·盗伐·松材线虫）</title>
 <style>
   :root{--bg:#0f1419;--card:#1a222c;--line:#2b3644;--tx:#e6edf3;--mut:#9fb0c0;--acc:#ff8c42;--grn:#3fb68b;--blu:#58a6ff}
   *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--tx);font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;line-height:1.6}
@@ -46,7 +46,7 @@
 </head>
 <body>
 <div class="wrap">
-<h1>烟火与盗伐模型验证</h1>
+<h1>林草模型验证（烟火·盗伐·松材线虫）</h1>
 <p class="sub">三个开源模型浏览器端推理（全部 FP32 全精度，未量化）：烟火双类检测、人/车/动物检测、树冠检测。图片只在本机浏览器处理，不上传服务器。实测日期 2026-12-10。</p>
 
 <h2>上传图片验证（浏览器端推理）</h2>
@@ -124,7 +124,11 @@ const MODELS={
  df:{name:'树冠检测（盗伐核实）', url:'https://media.githubusercontent.com/media/Sky-Sheepfold/forest-fire-detection-demo/main/assets/deepforest_dynamic.onnx', mb:129.1, cache:'model-df-v1', kind:'retinanet',
    classes:['Tree'], sizes:[1024,1333,800], defTh:0.30,
    desc:'DeepForest RetinaNet 树冠检测，FP32 129.1 MB。单图推理；尺寸指长边上限。大幅正射影像切片差集请本机离线跑。',
-   examples:[['deepforest_image.jpg','DeepForest 样例（预期约 55 棵）']]}
+   examples:[['deepforest_image.jpg','DeepForest 样例（预期约 55 棵）']]},
+ pw:{name:'松材线虫（疑似枯死木）', url:'assets/pine_wilt_dynamic.onnx', mb:37.7, cache:'model-pw-v1', kind:'yolo',
+   classes:['pine_wilt_suspect'], sizes:[1024,640], defTh:0.25,
+   desc:'韩国松材线虫航拍集（晋州 5cm 正射瓦片）训的 YOLO11s，FP32 37.7 MB，val mAP50 0.819。俯视航拍/无人机影像适用，固定摄像头斜视画面不适用；检出的是变色疑似枯死木，确诊靠取样。1024 更准、640 更快。数据 CC BY 4.0，署名 Ha et al. 2025（Ecological Informatics 91:103421）。',
+   examples:[['pw_val1.jpg','val 样例（预期 pine_wilt_suspect≈0.73）'],['pw_val2.jpg','val 样例（预期≈0.67）'],['pw_val3.jpg','val 样例（预期≈0.67）'],['pw_neg.jpg','农田负样本（预期 0 检出）']]}
 };
 let cur='fire';
 const sessions={}; let cand=[], curImg=null, curName='', backendUsed='';
