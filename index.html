@@ -131,7 +131,7 @@ function withTimeout(p,ms,msg){ return Promise.race([p,new Promise((_,rej)=>setT
 async function ensureSession(){
   if(session) return session;
   $('loadbox').style.display='block'; $('errbox').style.display='none';
-  ort.env.wasm.wasmPaths='assets/ort/';
+  ort.env.wasm.wasmPaths=new URL('assets/ort/',document.baseURI).href; // absolute URL: relative paths fail inside the proxy worker
   ort.env.wasm.numThreads=Math.min(4,navigator.hardwareConcurrency||1);
   ort.env.wasm.proxy=true; // inference runs in a worker thread so the page never freezes
   const buf=await getModelBuffer();
