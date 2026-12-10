@@ -118,11 +118,11 @@ const MODELS={
    desc:'Oralmanke/fire-detection YOLO11s 双类（smoke/fire），FP32 38.0 MB。960 更准、640 更快。',
    examples:[['fire_washburn.jpg','Washburn 烟羽（预期 smoke≈0.82）'],['fire_smoke_plume.jpg','大烟柱（预期 smoke≈0.41）'],['fire_campfire.jpg','营火弱烟（预期 smoke≈0.26）'],['negative_sunset.jpg','日落负样本（预期 0 检出）']]},
  md:{name:'人/车/动物（盗伐守口）', url:'https://media.githubusercontent.com/media/Sky-Sheepfold/forest-fire-detection-demo/main/assets/megadetector_dynamic.onnx', mb:102.3, cache:'model-md-v1', kind:'yolo',
-   classes:['animal','person','vehicle'], sizes:[1280,960,640], defTh:0.25,
-   desc:'MegaDetector V6（MDV6-yolov9-c），FP32 102.3 MB。林区路口/营地守口：检人、车、动物。首次下载较大，请耐心。',
+   classes:['animal','person','vehicle'], sizes:[960,1280,640], defTh:0.25,
+   desc:'MegaDetector V6（MDV6-yolov9-c），FP32 102.3 MB。林区路口/营地守口：检人、车、动物。默认 960 尺寸较快；首次下载较大，请耐心。',
    examples:[['md_person.jpg','徒步者与狗（预期 person≈0.88）'],['md_vehicle.jpg','运木卡车（预期 vehicle≈0.48）']]},
  df:{name:'树冠检测（盗伐核实）', url:'https://media.githubusercontent.com/media/Sky-Sheepfold/forest-fire-detection-demo/main/assets/deepforest_dynamic.onnx', mb:129.1, cache:'model-df-v1', kind:'retinanet',
-   classes:['Tree'], sizes:[1333,1024,800], defTh:0.30,
+   classes:['Tree'], sizes:[1024,1333,800], defTh:0.30,
    desc:'DeepForest RetinaNet 树冠检测，FP32 129.1 MB。单图推理；尺寸指长边上限。大幅正射影像切片差集请本机离线跑。',
    examples:[['deepforest_image.jpg','DeepForest 样例（预期约 55 棵）']]}
 };
@@ -189,7 +189,7 @@ async function getModelBuffer(m){
   while(true){ const {done,value}=await reader.read(); if(done)break; chunks.push(value); got+=value.length;
     $('prog').value=Math.min(100,got/total*100); $('loadtxt').textContent=`模型下载中 ${(got/1e6).toFixed(1)} / ${m.mb} MB`; }
   const buf=await new Blob(chunks).arrayBuffer();
-  try{ const c=await caches.open(m.cache); await c.put(m.url,new Response(buf.slice(0))); }catch(e){}
+  try{ const c=await caches.open(m.cache); await Promise.race([c.put(m.url,new Response(buf.slice(0))),new Promise(r=>setTimeout(r,15000))]); }catch(e){}
   refreshCachePanel();
   return buf;
 }
@@ -202,7 +202,7 @@ async function ensureSession(key){
   ort.env.wasm.proxy=true;
   const buf=await getModelBuffer(m);
   const pref=$('backend').value;
-  $('loadtxt').textContent='正在初始化推理引擎（'+(pref==='webgpu'?'WebGPU':'WASM')+'）…'; await tick();
+  $('loadtxt').textContent='正在初始化推理引擎（'+(pref==='webgpu'?'WebGPU':'WASM')+'），大模型首次初始化可能要几十秒…'; await tick();
   let sess;
   if(pref==='webgpu'){
     try{ sess=await withTimeout(ort.InferenceSession.create(buf,{executionProviders:['webgpu']}),30000,'WebGPU 初始化超时'); backendUsed='WebGPU'; }
@@ -304,7 +304,9 @@ function render(){
 async function processImage(img,name){
   curImg=img; curName=name;
   $('errbox').style.display='none';
+  const tStart=Date.now();
   $('busy').textContent='推理中…（后台线程运行，页面可正常操作）';
+  const timer=setInterval(()=>{ $('busy').textContent='处理中… 已等待 '+Math.round((Date.now()-tStart)/1000)+' 秒（大模型首次下载/初始化较慢，页面可正常操作）'; },1000);
   document.querySelectorAll('#examples figure').forEach(f=>f.style.opacity=.5);
   try{
     await tick();
@@ -313,7 +315,7 @@ async function processImage(img,name){
     $('meta').innerHTML=`模型 <b>${MODELS[cur].name}</b> · 后端 <b>${backendUsed}</b> · 推理 <b>${ms.toFixed(0)} ms</b> · 图片 ${img.naturalWidth}×${img.naturalHeight}`;
     render();
   }catch(e){ $('loadbox').style.display='none'; $('errtxt').textContent='推理失败：'+e.message; $('errbox').style.display='block'; }
-  $('busy').textContent=''; document.querySelectorAll('#examples figure').forEach(f=>f.style.opacity=1);
+  clearInterval(timer); $('busy').textContent=''; document.querySelectorAll('#examples figure').forEach(f=>f.style.opacity=1);
 }
 function loadImageURL(url){ const img=new Image(); img.onload=()=>processImage(img,url.split('/').pop()); img.onerror=()=>{ $('errtxt').textContent='图片加载失败'; $('errbox').style.display='block'; }; img.src=url; }
 function loadFile(f){ if(!f||!f.type.startsWith('image/'))return; const url=URL.createObjectURL(f); const img=new Image(); img.onload=()=>processImage(img,f.name); img.src=url; }
