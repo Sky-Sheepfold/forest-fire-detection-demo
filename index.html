@@ -49,6 +49,10 @@
 <div class="card">
   <div class="drop" id="drop">把图片拖到这里，或点击选择图片（也可以直接粘贴）<br><span style="font-size:13px">图片只在本机浏览器处理，不上传服务器</span></div>
   <input type="file" id="file" accept="image/*" hidden>
+  <div class="row"><label class="stat">推理尺寸</label>
+      <select id="imgsz" style="background:#0b0f14;color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:6px">
+        <option value="960" selected>960（准，慢）</option><option value="640">640（快）</option></select>
+      <span class="stat" id="busy"></span></div>
   <div class="row"><span class="stat">实例图（点击直接跑）：</span></div>
   <div class="ex" id="examples"></div>
   <div id="loadbox" style="display:none"><p class="stat" id="loadtxt">模型加载中…</p><progress id="prog" max="100" value="0"></progress></div>
@@ -63,7 +67,7 @@
     <div class="stage" id="stage"><img id="rimg" alt="待检测图片"></div>
     <ul class="det" id="dets"></ul>
   </div>
-  <p class="sub">说明：烟火模型在浏览器本地运行（首次需下载 19.2 MB 模型，之后缓存；WebGPU 优先、WASM 回退）。MegaDetector（人/车）与 DeepForest（树冠）体积较大未进浏览器，下方为本机预跑结果；自有图片可发到聊天里代跑。</p>
+  <p class="sub">说明：烟火模型在浏览器本地运行（首次需下载 19.2 MB 模型与推理运行时（均与页面同源，之后缓存）；推理在后台线程运行、页面不会卡住；WebGPU 优先、WASM 回退，慢设备可选 640 尺寸）。MegaDetector（人/车）与 DeepForest（树冠）体积较大未进浏览器，下方为本机预跑结果；自有图片可发到聊天里代跑。</p>
 </div>
 
 <h2>模型</h2>
@@ -91,7 +95,7 @@
 </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.23.2/dist/ort.min.js"></script>
+<script src="assets/ort/ort.all.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const MODEL_URL='assets/fire_dynamic_fp16.onnx', MODEL_MB=19.2;
@@ -119,19 +123,24 @@ async function getModelBuffer(){
   try{ const c=await caches.open('fire-model-v1'); await c.put(MODEL_URL,new Response(buf.slice(0))); }catch(e){}
   return buf;
 }
+const tick=()=>new Promise(r=>setTimeout(r,30));
+function withTimeout(p,ms,msg){ return Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error(msg)),ms))]); }
 async function ensureSession(){
   if(session) return session;
   $('loadbox').style.display='block'; $('errbox').style.display='none';
-  ort.env.wasm.wasmPaths='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.23.2/dist/';
+  ort.env.wasm.wasmPaths='assets/ort/';
   ort.env.wasm.numThreads=Math.min(4,navigator.hardwareConcurrency||1);
+  ort.env.wasm.proxy=true; // inference runs in a worker thread so the page never freezes
   const buf=await getModelBuffer();
-  try{ session=await ort.InferenceSession.create(buf,{executionProviders:['webgpu','wasm']}); backend='WebGPU'; }
-  catch(e){ session=await ort.InferenceSession.create(buf,{executionProviders:['wasm']}); backend='WASM'; }
+  $('loadtxt').textContent='正在初始化推理引擎（WebGPU 优先）…'; await tick();
+  try{ session=await withTimeout(ort.InferenceSession.create(buf,{executionProviders:['webgpu','wasm']}),25000,'WebGPU 初始化超时'); backend='WebGPU'; }
+  catch(e){ $('loadtxt').textContent='WebGPU 不可用，切换 WASM…'; await tick();
+    session=await withTimeout(ort.InferenceSession.create(buf,{executionProviders:['wasm']}),60000,'WASM 初始化超时'); backend='WASM'; }
   $('loadbox').style.display='none';
   return session;
 }
 function letterbox(img){
-  const W=img.naturalWidth,H=img.naturalHeight,S=960;
+  const W=img.naturalWidth,H=img.naturalHeight,S=+$('imgsz').value;
   const s=Math.min(S/W,S/H), nw=Math.round(W*s), nh=Math.round(H*s);
   const pw=Math.ceil(nw/32)*32, ph=Math.ceil(nh/32)*32;
   const px=Math.floor((pw-nw)/2), py=Math.floor((ph-nh)/2);
@@ -177,12 +186,16 @@ function render(){
 async function processImage(img,name){
   curImg=img; curName=name;
   $('errbox').style.display='none';
+  $('busy').textContent='推理中…（后台线程运行，页面可正常操作）';
+  document.querySelectorAll('#examples figure').forEach(f=>f.style.opacity=.5);
   try{
+    await tick();
     const ms=await runInference(img);
     $('rimg').src=img.src; $('result').style.display='block';
     $('meta').innerHTML=`后端 <b>${backend}</b> · 推理 <b>${ms.toFixed(0)} ms</b> · 图片 ${img.naturalWidth}×${img.naturalHeight}`;
     render();
   }catch(e){ $('loadbox').style.display='none'; $('errtxt').textContent='推理失败：'+e.message; $('errbox').style.display='block'; }
+  $('busy').textContent=''; document.querySelectorAll('#examples figure').forEach(f=>f.style.opacity=1);
 }
 function loadImageURL(url){ const img=new Image(); img.onload=()=>processImage(img,url.split('/').pop()); img.onerror=()=>{ $('errtxt').textContent='图片加载失败'; $('errbox').style.display='block'; }; img.src=url; }
 function loadFile(f){ if(!f||!f.type.startsWith('image/'))return; const url=URL.createObjectURL(f); const img=new Image(); img.onload=()=>processImage(img,f.name); img.src=url; }
