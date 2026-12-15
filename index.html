@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>林草模型验证（烟火·盗伐·松材线虫）</title>
+<title>林草模型验证（烟火·盗伐·松材线虫·垂钓）</title>
 <style>
   :root{--bg:#0f1419;--card:#1a222c;--line:#2b3644;--tx:#e6edf3;--mut:#9fb0c0;--acc:#ff8c42;--grn:#3fb68b;--blu:#58a6ff}
   *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--tx);font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;line-height:1.6}
@@ -30,6 +30,7 @@
   .box span{position:absolute;top:-22px;left:-2px;background:var(--acc);color:#14100c;font-size:12px;padding:1px 6px;border-radius:4px;white-space:nowrap;font-weight:600}
   .box.fire{border-color:#ff5252}.box.fire span{background:#ff5252;color:#fff}
   .box.person{border-color:var(--blu)}.box.person span{background:var(--blu);color:#08131f}
+  .box.fishing_person{border-color:#ff9800}.box.fishing_person span{background:#ff9800;color:#241300}
   .box.vehicle{border-color:#c792ea}.box.vehicle span{background:#c792ea;color:#160a24}
   .box.animal{border-color:var(--grn)}.box.animal span{background:var(--grn);color:#06251a}
   .box.Tree{border-color:#ffd54f}.box.Tree span{background:#ffd54f;color:#241c00}
@@ -46,8 +47,8 @@
 </head>
 <body>
 <div class="wrap">
-<h1>林草模型验证（烟火·盗伐·松材线虫）</h1>
-<p class="sub">四个模型浏览器端推理（全部 FP32 全精度，未量化）：烟火双类检测、人/车/动物检测、树冠检测、松材线虫疑似枯死木检测（自训）。图片只在本机浏览器处理，不上传服务器。实测日期 2026-12-10。</p>
+<h1>林草模型验证（烟火·盗伐·松材线虫·垂钓）</h1>
+<p class="sub">五个模型浏览器端推理（全部 FP32 全精度，未量化）：烟火双类检测、人/车/动物检测、树冠检测、松材线虫疑似枯死木检测（自训）、违规垂钓「钓鱼的人」检测（自训）。图片只在本机浏览器处理，不上传服务器。实测日期 2026-12-10，垂钓模型 2026-12-15 上线。</p>
 
 <h2>上传图片验证（浏览器端推理）</h2>
 <div class="card">
@@ -98,7 +99,7 @@
     <li><b>人/车（MegaDetector V6）</b>：徒步者 person、狗 animal、运木卡车 vehicle 均可检出。浏览器版分数与本机预跑略有差异（预处理不同），检出结论一致。实时视频需抽帧或 GPU。</li>
     <li><b>树冠（DeepForest）</b>：自带样例检出 55–56 棵树冠。浏览器版为单图推理；大幅无人机正射影像的切片推理与两期差集仍建议本机离线跑。</li>
     <li>测试集仅 7 张公开图，结果只代表本组样本，不代表总体精度；上线前需用本地场景样本校准阈值并做时序确认。</li>
-    <li>许可证：Oralmanke 仓库 MIT，但 YOLO11 权重为 AGPL-3.0（商用闭源需注意）；MegaDetector 本次用 MDV6-yolov9-c（MIT）；DeepForest MIT。</li>
+    <li>许可证：Oralmanke 仓库 MIT，但 YOLO11 权重为 AGPL-3.0（商用闭源需注意）；MegaDetector 本次用 MDV6-yolov9-c（MIT）；DeepForest MIT。垂钓模型训练数据：Roboflow（CC BY 4.0）+ Objects365 图片（仅学术用途），商用前需另行核对。</li>
   </ul>
 </div>
 
@@ -128,7 +129,11 @@ const MODELS={
  pw:{name:'松材线虫（疑似枯死木）', url:'assets/pine_wilt_dynamic.onnx', mb:37.7, cache:'model-pw-v1', kind:'yolo',
    classes:['pine_wilt_suspect'], sizes:[1024,640], defTh:0.25,
    desc:'韩国松材线虫航拍集（晋州 5cm 正射瓦片）训的 YOLO11s，FP32 37.7 MB，val mAP50 0.819。俯视航拍/无人机影像适用，固定摄像头斜视画面不适用；检出的是变色疑似枯死木，确诊靠取样。1024 更准、640 更快。数据 CC BY 4.0，署名 Ha et al. 2025（Ecological Informatics 91:103421）。',
-   examples:[['pw_val1.jpg','val 样例（预期 pine_wilt_suspect≈0.73）'],['pw_val2.jpg','val 样例（预期≈0.67）'],['pw_val3.jpg','val 样例（预期≈0.67）'],['pw_neg.jpg','农田负样本（预期 0 检出）']]}
+   examples:[['pw_val1.jpg','val 样例（预期 pine_wilt_suspect≈0.73）'],['pw_val2.jpg','val 样例（预期≈0.67）'],['pw_val3.jpg','val 样例（预期≈0.67）'],['pw_neg.jpg','农田负样本（预期 0 检出）']]},
+ fish:{name:'违规垂钓（钓鱼的人）', url:'assets/fishing_person_dynamic.onnx', mb:37.7, cache:'model-fish-v1', kind:'yolo',
+   classes:['person','fishing_person'], sizes:[960,640], defTh:0.25,
+   desc:'自训 YOLO11s 双类（person 普通人 / fishing_person 钓鱼的人），FP32 37.7 MB，val mAP50 0.792（fishing_person 0.898、person 0.685）。960 更准、640 更快。数据来源：Roboflow 钓鱼的人数据集（CC BY 4.0）+ Objects365 普通人图片（仅学术用途）。模型只判断画面里有没有钓鱼的人，是否违规靠禁钓区范围+停留时长规则判定，单帧检出不等于违规。',
+   examples:[['fish_val1.jpg','val 样例（预期 fishing_person≈0.86）'],['fish_val2.jpg','val 样例（预期 fishing_person≈0.83）'],['fish_val3.jpg','val 样例（预期 fishing_person≈0.81）'],['fish_person_only.jpg','普通人样例（预期 person≈0.83、无 fishing_person）'],['fish_miss.jpg','漏检样例（预期 0 检出）']]}
 };
 let cur='fire';
 const sessions={}; let cand=[], curImg=null, curName='', backendUsed='';
